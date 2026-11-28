@@ -117,11 +117,11 @@ for a given project.
 
 | Situation | Behavior |
 | --- | --- |
-| 401 / session ended | BFF drops the session; SPA shows a sign-in dialog over the page (no data loss on screen); SSO returns the user |
-| 403 | message "no permission"; the UI never relies on this - controls come from `allowedOperations` and `allowedActions` |
+| 401 / session ended | BFF drops the session; RC2 removes previous route data and shows a sign-in dialog; SSO returns the user |
+| 403 / 404 | 403 reports changed/denied access; 404 means missing or hidden. Refresh access on denied record actions; remove stale record content. Core authorization remains authoritative. |
 | 409 `VERSION_CONFLICT` / `STATE_LOCKED` / `TRANSITION_NOT_ALLOWED` | message + **Reload**; nothing is retried |
 | 400 `VALIDATION_FAILED` | errors attached to fields by JSON pointer (`/title`) |
-| 503 `COMMIT_OUTCOME_UNKNOWN`, a lost connection, or HTTP 500/502/504 of uncertain origin on a write | amber banner; form locked; **Check status** reads the record; only after proof of absence is **Retry with the same request id** offered (create uses a client UUID so the Platform deduplicates) |
+| 503 `COMMIT_OUTCOME_UNKNOWN`, a lost connection, or HTTP 500/502/504 of uncertain origin on a write | amber banner; form locked; **Check status** reads the record; a missing/hidden create result may offer explicit retry with the same UUID and payload, not proof of absence. When reconciliation is denied, keep a generic unresolved warning without stale record content. |
 
 The BFF never retries a write. Reads that fail show an error with a Retry button.
 

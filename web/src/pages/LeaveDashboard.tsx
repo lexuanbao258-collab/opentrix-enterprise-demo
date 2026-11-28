@@ -48,7 +48,7 @@ export function LeaveDashboard() {
 
   // A manager decides pending requests, an employee follows drafts and pending requests, an auditor only watches pending ones.
   const attentionStates = manager || staff ? ["PENDING"] : ["DRAFT", "PENDING"];
-  const attentionAll = items.filter((item) => attentionStates.includes(item.state ?? ""));
+  const attentionAll = items.filter((item) => attentionStates.includes(item.state ?? "") && (!manager || item.createdBy !== user.id));
   const attention = [...attentionAll].sort(byRecent).slice(0, SHOWN);
   const shown = new Set(attention.map((item) => item.id));
   const recent = items.filter((item) => !shown.has(item.id)).sort(byRecent).slice(0, SHOWN);

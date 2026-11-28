@@ -37,7 +37,7 @@ test("a create that loses the Platform is reported as unknown, reconciled by rea
   await expect.poll(async () => (await requester.get("")).status, { timeout: 120_000, intervals: [2000] }).toBe(200);
 
   await page.getByRole("button", { name: "Kiểm tra trạng thái" }).click();
-  await expect(page.getByText(/phiếu chưa được tạo/)).toBeVisible();
+  await expect(page.getByText(/Không tìm thấy phiếu hoặc phiếu đang bị ẩn/)).toBeVisible();
   await page.getByRole("button", { name: "Gửi lại với cùng mã yêu cầu" }).click();
   await expect(page).toHaveURL(/\/tickets\/[0-9a-f-]{36}$/);
   await expect(page.locator("[data-state='DRAFT']")).toBeVisible();

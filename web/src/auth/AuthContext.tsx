@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 OpenTrix ESM contributors
 // SPDX-License-Identifier: Apache-2.0
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, configureClient, discoverApps, HR_APP, hrApi, IT_APP } from "../api/client";
 import type { AppInfo, Category, EntityInfo, PlatformRecord } from "../api/types";
 
 export interface User {
-  /** Platform user id (the OIDC subject): compared with record `createdBy` to recognise the caller's own records. */
+  /** Canonical Platform actor ID derived from the verified issuer and subject. */
   id: string;
   name: string;
   username: string;
@@ -34,18 +34,28 @@ export interface Apps {
   hr: LeaveCapabilities | null;
 }
 
+export type Module = keyof Apps;
+
+export function hasPersonalList(operations: EntityInfo["allowedOperations"] | undefined): boolean {
+  return Boolean(operations?.create && (operations.read === "own" || operations.read === "all"));
+}
+type ModuleErrors = Partial<Record<Module, unknown>>;
+
 type State =
   | { status: "loading" }
   | { status: "anonymous" }
   | { status: "error"; error: unknown }
   | { status: "no-access"; user: User; csrf: string }
-  | { status: "ready"; user: User; csrf: string; apps: Apps; categories: PlatformRecord<Category>[]; expired: boolean };
+  | { status: "ready"; user: User; csrf: string; apps: Apps; categories: PlatformRecord<Category>[]; expired: boolean; moduleErrors?: ModuleErrors };
 
 interface AuthApi {
   state: State;
   signIn: (returnTo?: string) => void;
   signOut: () => Promise<void>;
   reloadCategories: () => Promise<void>;
+  refreshAccess: (module: Module) => Promise<void>;
+  unresolvedWriteNotice: boolean;
+  markUnresolvedWrite: () => void;
 }
 
 const Context = createContext<AuthApi | null>(null);
@@ -80,6 +90,18 @@ export function useHr() {
   return { ...session, hr: session.apps.hr };
 }
 
+async function loadIt(app: AppInfo | undefined) {
+  if (!app) return null;
+  const [ticket, category] = await Promise.all([api.entity("ticket"), api.entity("category")]);
+  return { app, ticket, category, roles: app.callerRoles, has: (role: string) => app.callerRoles.includes(role) };
+}
+
+async function loadHr(app: AppInfo | undefined) {
+  if (!app) return null;
+  const leave = await hrApi.entity("leaveRequest");
+  return { app, leave, roles: app.callerRoles, has: (role: string) => app.callerRoles.includes(role) };
+}
+
 function loginUrl(returnTo?: string) {
   const target = returnTo ?? `${window.location.pathname}${window.location.search}`;
   return `/bff/login?returnTo=${encodeURIComponent(target)}`;
@@ -87,9 +109,15 @@ function loginUrl(returnTo?: string) {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  // Session-local warning only: never retain a record, payload or identity after access is lost.
+  const [unresolvedWriteNotice, setUnresolvedWriteNotice] = useState(false);
+  const markUnresolvedWrite = useCallback(() => setUnresolvedWriteNotice(true), []);
+  const accessRequest = useRef({ it: 0, hr: 0 });
 
   const expire = useCallback(() => {
-    // Keep the page mounted and put the sign-in dialog over it.
+    accessRequest.current.it++;
+    accessRequest.current.hr++;
+    configureClient({ csrf: null });
     setState((current) => (current.status === "ready" ? { ...current, expired: true } : current.status === "no-access" ? { status: "anonymous" } : current));
   }, []);
 
@@ -101,7 +129,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const session = await fetch("/bff/session", { credentials: "same-origin" }).then((r) => r.json()).catch(() => null);
+      let session;
+      try {
+        const response = await fetch("/bff/session", { credentials: "same-origin" });
+        if (!response.ok) throw new Error("Session lookup failed");
+        session = await response.json();
+      } catch (error) {
+        if (!cancelled) setState({ status: "error", error });
+        return;
+      }
       if (cancelled) return;
       if (!session?.authenticated) {
         configureClient({ csrf: null, onSessionExpired: expire });
@@ -110,30 +146,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       configureClient({ csrf: session.csrfToken, onSessionExpired: expire });
       const user: User = session.user;
       try {
-        // Application discovery: only applications in which the caller holds a role are listed.
         const visible = new Map((await discoverApps()).map((app) => [app.id, app]));
-        const itApp = visible.get(IT_APP);
-        const hrApp = visible.get(HR_APP);
-        if (!itApp && !hrApp) return setState({ status: "no-access", user, csrf: session.csrfToken });
-        const [it, hr] = await Promise.all([
-          itApp
-            ? Promise.all([api.app(), api.entity("ticket"), api.entity("category")]).then(([app, ticket, category]): Capabilities => ({
-                app, ticket, category, roles: app.callerRoles, has: (role) => app.callerRoles.includes(role),
-              }))
-            : null,
-          hrApp
-            ? Promise.all([hrApi.app(), hrApi.entity("leaveRequest")]).then(([app, leave]): LeaveCapabilities => ({
-                app, leave, roles: app.callerRoles, has: (role) => app.callerRoles.includes(role),
-              }))
-            : null,
-        ]);
-        const categories = it ? await loadCategories().catch(() => []) : [];
         if (cancelled) return;
-        setState({ status: "ready", user, csrf: session.csrfToken, categories, expired: false, apps: { it, hr } });
+        if (!visible.has(IT_APP) && !visible.has(HR_APP)) return setState({ status: "no-access", user, csrf: session.csrfToken });
+        const [itResult, hrResult] = await Promise.allSettled([loadIt(visible.get(IT_APP)), loadHr(visible.get(HR_APP))]);
+        const moduleErrors: ModuleErrors = {};
+        for (const [module, result] of [["it", itResult], ["hr", hrResult]] as const) {
+          if (result.status !== "rejected") continue;
+          if (result.reason instanceof ApiError && result.reason.status === 401) throw result.reason;
+          moduleErrors[module] = result.reason;
+        }
+        const it = itResult.status === "fulfilled" ? itResult.value : null;
+        const hr = hrResult.status === "fulfilled" ? hrResult.value : null;
+        const categories = it?.category.allowedOperations.read ? await loadCategories().catch((error) => {
+          if (error instanceof ApiError && error.status === 401) throw error;
+          return [];
+        }) : [];
+        if (cancelled) return;
+        setState({ status: "ready", user, csrf: session.csrfToken, categories, expired: false, apps: { it, hr }, moduleErrors });
       } catch (failure) {
         if (cancelled) return;
-        if (failure instanceof ApiError && failure.status === 404) setState({ status: "no-access", user, csrf: session.csrfToken });
-        else if (failure instanceof ApiError && failure.status === 401) setState({ status: "anonymous" });
+        if (failure instanceof ApiError && failure.status === 401) setState({ status: "anonymous" });
         else setState({ status: "error", error: failure });
       }
     })();
@@ -142,9 +175,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [expire, loadCategories]);
 
+  const refreshAccess = useCallback(async (module: Module) => {
+    const request = ++accessRequest.current[module];
+    let next: Partial<Apps>;
+    let error: unknown;
+    let categories: PlatformRecord<Category>[] = [];
+    try {
+      const visible = await discoverApps();
+      if (module === "it") {
+        const it = await loadIt(visible.find((app) => app.id === IT_APP));
+        next = { it };
+        if (it?.category.allowedOperations.read) categories = await loadCategories().catch((failure) => {
+          if (failure instanceof ApiError && failure.status === 401) throw failure;
+          return [];
+        });
+      } else {
+        next = { hr: await loadHr(visible.find((app) => app.id === HR_APP)) };
+      }
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) return;
+      next = module === "it" ? { it: null } : { hr: null };
+      error = failure;
+    }
+    setState((current) => {
+      if (current.status !== "ready" || current.expired || request !== accessRequest.current[module]) return current;
+      const apps = { ...current.apps, ...next };
+      const moduleErrors = { ...current.moduleErrors, [module]: error };
+      if (!apps.it && !apps.hr && !moduleErrors.it && !moduleErrors.hr) {
+        return { status: "no-access", user: current.user, csrf: current.csrf };
+      }
+      return { ...current, apps, moduleErrors, categories: module === "it" ? categories : current.categories };
+    });
+  }, [loadCategories]);
+
   const signIn = useCallback((returnTo?: string) => window.location.assign(loginUrl(returnTo)), []);
 
   const signOut = useCallback(async () => {
+    setUnresolvedWriteNotice(false);
+    accessRequest.current.it++;
+    accessRequest.current.hr++;
+    setState({ status: "loading" });
     try {
       const response = await fetch("/bff/logout", {
         method: "POST",
@@ -163,6 +233,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setState((current) => (current.status === "ready" ? { ...current, categories } : current));
   }, [loadCategories]);
 
-  const value = useMemo(() => ({ state, signIn, signOut, reloadCategories }), [state, signIn, signOut, reloadCategories]);
+  const value = useMemo(() => ({ state, signIn, signOut, reloadCategories, refreshAccess, unresolvedWriteNotice, markUnresolvedWrite }), [state, signIn, signOut, reloadCategories, refreshAccess, unresolvedWriteNotice, markUnresolvedWrite]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

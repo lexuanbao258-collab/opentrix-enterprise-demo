@@ -24,4 +24,6 @@ installed in the authoring environment; no third-party design assets are include
 
 Codex assisted with M6.1-FIX deployment hardening, regression tests and documentation.
 The M6.3 documentation was prepared with AI assistance from Claude.
+RC2 implementation and testing were assisted by Codex, independently reviewed by Claude Code,
+and verified and pre-release fixes/documentation were assisted by ChatGPT.
 The original contributions retain their authorship and licensing.

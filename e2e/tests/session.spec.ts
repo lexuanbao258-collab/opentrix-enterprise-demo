@@ -10,7 +10,7 @@ async function signIn(page: Page) {
   await page.locator("#username").fill(username);
   await page.locator("#password").fill(password);
   await page.locator("#kc-login").click();
-  await expect(page.getByRole("heading", { name: "Tổng quan" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Trang chủ" })).toBeVisible();
 }
 
 test("an ended session shows the sign-in dialog and signing in again returns to the app", async ({ page }) => {
@@ -24,7 +24,7 @@ test("an ended session shows the sign-in dialog and signing in again returns to 
   await shot(page, "09-session-expired");
   await dialog.getByRole("button", { name: "Đăng nhập" }).click();
   // The identity provider session is still alive, so single sign-on brings the user back.
-  await expect(page.getByRole("heading", { name: "Tổng quan" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Trang chủ" })).toBeVisible();
 });
 
 test("logout ends the BFF and identity provider sessions", async ({ page }) => {

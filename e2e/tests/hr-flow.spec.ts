@@ -45,9 +45,8 @@ test.describe.serial("HR Leave: employee, manager approval, auditor", () => {
   test("employee signs in, creates a draft, edits it and submits it", async ({ browser }) => {
     await as(browser, "employee1", async (page) => {
       await page.goto("/");
-      // HR-only user lands on HR Leave and sees no IT navigation
-      await expect(page).toHaveURL(/\/hr$/);
-      await expect(page.getByRole("heading", { level: 1, name: "Tổng quan nghỉ phép" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Trang chủ" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Hỗ trợ CNTT" })).toHaveCount(0);
       const nav = page.getByRole("navigation", { name: "Điều hướng chính" });
       await expect(nav.getByRole("link", { name: "Quản lý phiếu" })).toHaveCount(0);
       await expect(nav.getByRole("link", { name: "Chờ tôi duyệt" })).toHaveCount(0);
@@ -122,10 +121,12 @@ test.describe.serial("HR Leave: employee, manager approval, auditor", () => {
       await expect(page.getByTestId("self-approval-note")).toBeVisible();
       await shot(page, "hr-03-self-approval-blocked");
 
-      // the queue lists the request, flagged as the caller's own
       await page.goto("/hr/approvals");
       await page.getByRole("searchbox").fill(`Tự duyệt ${RUN}`);
       const row = page.locator("tr", { has: page.locator(`a[href="/hr/requests/${selfRequest}"]`) });
+      await expect(page.getByText("Chưa có đơn nào phù hợp.")).toBeVisible();
+      await expect(row).toHaveCount(0);
+      await page.goto("/hr/my-requests");
       await expect(row).toBeVisible();
       await expect(row).toContainText("Bạn");
 
@@ -145,7 +146,7 @@ test.describe.serial("HR Leave: employee, manager approval, auditor", () => {
 
   test("another manager sees the queue and approves the employee's request", async ({ browser }) => {
     await as(browser, "manager", async (page) => {
-      await page.goto("/");
+      await page.goto("/hr");
       await expect(page).toHaveURL(/\/hr$/);
       await page.getByRole("link", { name: "Chờ tôi duyệt" }).click();
       await page.getByRole("searchbox").fill(SECRET);
@@ -241,19 +242,19 @@ test.describe.serial("HR Leave: employee, manager approval, auditor", () => {
   test("a user holding roles in both applications sees both and can switch", async ({ browser }) => {
     await as(browser, "dual", async (page) => {
       await page.goto("/");
-      await expect(page.getByRole("heading", { level: 1, name: "Tổng quan" })).toBeVisible(); // IT dashboard at /
+      await expect(page.getByRole("heading", { level: 1, name: "Trang chủ" })).toBeVisible();
       const nav = page.getByRole("navigation", { name: "Điều hướng chính" });
-      await expect(nav.getByRole("heading", { name: "Hỗ trợ CNTT" })).toBeVisible();
-      await expect(nav.getByRole("heading", { name: "Nghỉ phép" })).toBeVisible();
+      await expect(nav.getByRole("heading", { name: "CNTT", exact: true })).toBeVisible();
+      await expect(nav.getByRole("heading", { name: "Nhân sự", exact: true })).toBeVisible();
       await shot(page, "hr-10-dual-navigation");
       await nav.getByRole("link", { name: "Chờ tôi duyệt" }).click();
       await expect(page).toHaveURL(/\/hr\/approvals$/);
       await expect(page.getByRole("heading", { level: 1, name: "Chờ tôi duyệt" })).toBeVisible();
       await nav.getByRole("link", { name: "Yêu cầu của tôi" }).click();
-      await expect(page).toHaveURL(/\/my-requests$/);
+      await expect(page).toHaveURL(/\/requests$/);
       await expect(page.getByRole("heading", { level: 1, name: "Yêu cầu của tôi" })).toBeVisible();
       // "Đơn của tôi" for an employee who can also read everything lists only the caller's own requests
-      await nav.getByRole("link", { name: "Đơn của tôi" }).click();
+      await nav.getByRole("link", { name: "Xem đơn nghỉ phép của tôi" }).click();
       await page.getByRole("searchbox").fill(`Tự duyệt ${RUN}`);
       await expect(page.locator(`a[href="/hr/requests/${selfRequest}"]`)).toBeVisible();
       await page.getByRole("searchbox").fill(SECRET);
@@ -286,7 +287,7 @@ test.describe.serial("HR Leave: employee, manager approval, auditor", () => {
     await as(browser, "requester1", async (page) => {
       await page.goto("/hr");
       await expect(page.getByText("Không có quyền truy cập")).toBeVisible();
-      await expect(page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("link", { name: "Đơn của tôi" })).toHaveCount(0);
+      await expect(page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("link", { name: "Xem đơn nghỉ phép của tôi" })).toHaveCount(0);
       await shot(page, "hr-11-it-only-user-denied-hr");
     });
   });

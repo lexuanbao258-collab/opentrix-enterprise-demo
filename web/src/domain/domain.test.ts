@@ -49,9 +49,9 @@ describe("dashboard aggregation", () => {
 
 describe("navigation follows backend-reported capabilities", () => {
   const labels = (ticketOps: Record<string, string>, categoryOps: Record<string, string>) => navFor({ ticket: ticketOps, category: categoryOps }, []).map((item) => item.to);
-  it("requester", () => expect(labels({ read: "own", create: "own" }, { read: "all" })).toEqual(["/", "/my-requests", "/tickets/new", "/categories"]));
-  it("agent", () => expect(labels({ read: "all" }, { read: "all" })).toEqual(["/", "/tickets", "/categories"]));
-  it("administrator", () => expect(labels({ read: "all", audit: "all" }, { read: "all", create: "all" })).toEqual(["/", "/tickets", "/categories", "/audit"]));
+  it("requester", () => expect(labels({ read: "own", create: "own" }, { read: "all" })).toEqual(["/my-requests", "/tickets/new", "/categories"]));
+  it("agent", () => expect(labels({ read: "all" }, { read: "all" })).toEqual(["/tickets", "/categories"]));
+  it("administrator", () => expect(labels({ read: "all", audit: "all" }, { read: "all", create: "all" })).toEqual(["/tickets", "/categories", "/audit"]));
   it("breadcrumbs use the list the caller can open", () => {
     const id = "0b3f6d7e-1c2a-4f5b-9d8e-123456789abc";
     expect(crumbsFor(`/tickets/${id}`, false).map((c) => c.to)).toEqual(["/", "/my-requests", `/tickets/${id}`]);

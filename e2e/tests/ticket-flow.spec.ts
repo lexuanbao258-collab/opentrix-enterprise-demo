@@ -24,7 +24,7 @@ test.describe.serial("IT Helpdesk: request, handle, confirm, audit", () => {
   test("requester creates and submits a ticket", async ({ browser }) => {
     await as(browser, "requester1", async (page) => {
       await page.goto("/");
-      await expect(page.getByRole("heading", { name: "Tổng quan" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Trang chủ" })).toBeVisible();
       await expect(page.getByRole("link", { name: "Quản lý phiếu" })).toHaveCount(0);
       await page.getByRole("link", { name: "Tạo yêu cầu" }).first().click();
       await expect(page.getByRole("heading", { name: "Tạo yêu cầu hỗ trợ" })).toBeVisible();
@@ -59,7 +59,7 @@ test.describe.serial("IT Helpdesk: request, handle, confirm, audit", () => {
       await page.goto("/my-requests");
       await expect(page.getByRole("link", { name: TITLE })).toBeVisible();
       await shot(page, "03-requester-my-requests");
-      await page.goto("/");
+      await page.goto("/it");
       await expect(page.getByTestId("scope-note")).toContainText("Dựa trên toàn bộ");
       await expect(page.getByRole("link", { name: TITLE })).toBeVisible();
     });

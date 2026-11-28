@@ -8,14 +8,18 @@ import { statePath } from "../support/state";
 
 mkdirSync(localFile("auth"), { recursive: true });
 
-for (const role of ["requester1", "requester2", "agent", "admin", "employee1", "employee2", "manager", "auditor", "dual"] as Role[]) {
+const roles: Role[] = ["requester1", "requester2", "agent", "admin", "employee1", "employee2", "manager", "auditor", "dual"];
+if (process.env.ESM_STACK_PROJECT === "opentrix-esm-rc2") roles.push("portalEmployee", "agentRequester", "noAccess");
+
+for (const role of roles) {
   setup(`sign in as ${role} through Keycloak`, async ({ page }) => {
     const { username, password } = credentials(role);
     await page.goto("/");
     await page.locator("#username").fill(username);
     await page.locator("#password").fill(password);
     await page.locator("#kc-login").click();
-    await expect(page.getByRole("navigation", { name: "Điều hướng chính" })).toBeVisible();
+    if (role === "noAccess") await expect(page.getByRole("heading", { name: "Tài khoản chưa được cấp quyền" })).toBeVisible();
+    else await expect(page.getByRole("navigation", { name: "Điều hướng chính" })).toBeVisible();
     await page.context().storageState({ path: statePath(role) });
   });
 }

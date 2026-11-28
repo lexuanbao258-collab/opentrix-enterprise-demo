@@ -16,7 +16,7 @@ const CAP = 500;
 const SHOWN = 5;
 
 export function Dashboard() {
-  const { caps, categories } = useReady();
+  const { caps, categories, user } = useReady();
   const staff = caps.ticket.allowedOperations.read === "all";
   const data = useLoad(() => collect<Ticket>("ticket", { cap: CAP }), []);
 
@@ -45,7 +45,7 @@ export function Dashboard() {
   // What needs the caller now: staff take over waiting tickets and finish those in progress (urgent first);
   // a requester confirms resolved tickets or sends drafts. Counts come from the loaded authorized records only.
   const attentionStates = staff ? ["SUBMITTED", "IN_PROGRESS"] : ["RESOLVED", "DRAFT"];
-  const attentionAll = items.filter((item) => attentionStates.includes(item.state ?? ""));
+  const attentionAll = items.filter((item) => attentionStates.includes(item.state ?? "") && (!staff || item.createdBy !== user.id));
   const attention = (staff ? [...attentionAll].sort(byUrgency) : [...attentionAll].sort(byRecent)).slice(0, SHOWN);
   const shown = new Set(attention.map((item) => item.id));
   const recent = items.filter((item) => !shown.has(item.id)).sort(byRecent).slice(0, SHOWN);

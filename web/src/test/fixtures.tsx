@@ -35,7 +35,7 @@ export const category = (code: string, name: string, active = true): PlatformRec
 
 export function ticket(overrides: Partial<PlatformRecord<Ticket>> = {}): PlatformRecord<Ticket> {
   return {
-    id: "11111111-1111-4111-8111-111111111111", app: "it-helpdesk", entity: "ticket", version: 0, state: "DRAFT", createdBy: "u1",
+    id: "11111111-1111-4111-8111-111111111111", app: "it-helpdesk", entity: "ticket", version: 0, state: "DRAFT", createdBy: USER_ID,
     createdAt: "2026-11-27T01:00:00Z", updatedBy: "u1", updatedAt: "2026-11-27T01:00:00Z",
     data: { title: "VPN lỗi", description: "Không kết nối", categoryCode: "NETWORK", priority: "HIGH" }, ...overrides,
   };
@@ -107,7 +107,8 @@ export function sessionState(options: { it?: { ops: Record<string, "own" | "all"
 export function renderAt(ui: ReactElement, options: { path?: string; route?: string; state?: AuthState } = {}) {
   const value: AuthApi = {
     state: options.state ?? readyState(REQUESTER_OPS, ["requester"]), signIn: () => undefined, signOut: async () => undefined,
-    reloadCategories: async () => undefined,
+    reloadCategories: async () => undefined, refreshAccess: async () => undefined,
+    unresolvedWriteNotice: false, markUnresolvedWrite: () => undefined,
   };
   return render(
     <AuthContext.Provider value={value}>
@@ -121,7 +122,7 @@ export function renderAt(ui: ReactElement, options: { path?: string; route?: str
 export interface Call { method: string; url: string; body: unknown; headers: Record<string, string> }
 
 /** Replaces fetch with a scripted fake. Each handler returns [status, body] or throws to simulate a network failure. */
-export function mockFetch(handler: (call: Call) => [number, unknown] | undefined) {
+export function mockFetch(handler: (call: Call) => [number, unknown] | undefined | Promise<[number, unknown] | undefined>) {
   const calls: Call[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const call: Call = {
@@ -129,7 +130,7 @@ export function mockFetch(handler: (call: Call) => [number, unknown] | undefined
       headers: (init?.headers ?? {}) as Record<string, string>,
     };
     calls.push(call);
-    const result = handler(call);
+    const result = await handler(call);
     if (!result) throw new TypeError("network down");
     const [status, body] = result;
     return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

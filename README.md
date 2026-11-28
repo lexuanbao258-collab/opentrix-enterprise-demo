@@ -26,6 +26,8 @@ modules in which the Platform says they hold a role.
 
 ## What it looks like
 
+**RC2 (local pre-release):** Unified Employee Service Portal with a shared home, one sign-in and a personal request overview across IT and HR. Business queues remain separate from personal requests. See [RC2 setup, acceptance evidence and limits](docs/RC2.md). The older quick start and screenshots below describe historical RC1/M6.2–M6.4 baselines, not the current unpublished RC2 source.
+
 Real screenshots from the M6.2 build (desktop 1280×800), taken on a **separate, disposable stack seeded with a small
 curated fictional dataset through the public API** (5 categories, 16 tickets, 10 leave requests). The names and
 requests are invented; they are demonstration data, not regression fixtures and not usage statistics. All records share
@@ -101,6 +103,8 @@ or aggregates. ESM does not pretend otherwise: tickets store a category *code*, 
 numbers are computed from authorized API pages and labelled when truncated.
 
 ## Quick start
+
+For RC2, follow [the RC2-specific setup](docs/RC2.md#local-startup) rather than checking out the historical SHAs below.
 
 Tested in M6.3 on Windows 11 with Git Bash, Docker Desktop (Engine 29.7.2, Compose 5.4.0), Node 24.19.0; Linux and macOS
 are **not verified**. Needs Node 22.12+, Docker Compose 2.24.4+, Git Bash (Windows) or bash, `openssl`, and `curl`.

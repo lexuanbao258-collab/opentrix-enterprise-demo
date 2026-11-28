@@ -36,11 +36,11 @@ describe("leave validation mirrors the manifest and invents nothing", () => {
 
 describe("navigation follows discovery and backend-reported capabilities", () => {
   const to = (ops: Record<string, string>, roles: string[]) => hrNavFor(ops, roles).map((item) => item.to);
-  it("employee", () => expect(to(EMPLOYEE_OPS, ["employee"])).toEqual(["/hr", "/hr/my-requests", "/hr/requests/new"]));
-  it("manager", () => expect(to(MANAGER_OPS, ["manager"])).toEqual(["/hr", "/hr/approvals", "/hr/requests"]));
-  it("employee and manager", () => expect(to({ ...MANAGER_OPS, create: "own" }, ["employee", "manager"])).toEqual(["/hr", "/hr/my-requests", "/hr/requests/new", "/hr/approvals", "/hr/requests"]));
-  it("auditor", () => expect(to(AUDITOR_OPS, ["auditor"])).toEqual(["/hr", "/hr/requests", "/hr/audit"]));
-  it("IT navigation is unchanged by HR", () => expect(navFor({ ticket: REQUESTER_OPS, category: { read: "all" } }, []).map((i) => i.to)).toEqual(["/", "/my-requests", "/tickets/new", "/categories"]));
+  it("employee", () => expect(to(EMPLOYEE_OPS, ["employee"])).toEqual(["/hr/my-requests", "/hr/requests/new"]));
+  it("manager", () => expect(to(MANAGER_OPS, ["manager"])).toEqual(["/hr/approvals", "/hr/requests"]));
+  it("employee and manager", () => expect(to({ ...MANAGER_OPS, create: "own" }, ["employee", "manager"])).toEqual(["/hr/my-requests", "/hr/requests/new", "/hr/approvals", "/hr/requests"]));
+  it("auditor", () => expect(to(AUDITOR_OPS, ["auditor"])).toEqual(["/hr/requests", "/hr/audit"]));
+  it("IT navigation is unchanged by HR", () => expect(navFor({ ticket: REQUESTER_OPS, category: { read: "all" } }, []).map((i) => i.to)).toEqual(["/my-requests", "/tickets/new", "/categories"]));
   it("breadcrumbs", () => {
     expect(hrCrumbsFor("/requests/abcdef12-0000").map((c) => c.to)).toEqual(["/hr", "/hr/requests/abcdef12-0000"]);
     expect(hrCrumbsFor("/approvals").map((c) => c.to)).toEqual(["/hr", "/hr/approvals"]);
@@ -52,30 +52,31 @@ describe("App routing across the two applications", () => {
     mockFetch(empty);
     renderAt(<App />, { path: "/hr", state: sessionState({ it: { ops: REQUESTER_OPS, roles: ["requester"] } }) });
     expect(await screen.findByText("Không có quyền truy cập")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Đơn của tôi" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Xem đơn nghỉ phép của tôi" })).not.toBeInTheDocument();
   });
 
-  it("an HR-only user cannot open IT pages and lands on HR Leave from /", async () => {
+  it("an HR-only user cannot open IT pages", async () => {
     mockFetch(empty);
     renderAt(<App />, { path: "/tickets/new", state: employee });
     expect(await screen.findByText("Không có quyền truy cập")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Quản lý phiếu" })).not.toBeInTheDocument();
   });
 
-  it("/ sends an HR-only user to the HR dashboard", async () => {
+  it("the portal home offers only HR to an HR-only user", async () => {
     mockFetch(empty);
     renderAt(<App />, { path: "/", state: employee });
-    expect(await screen.findByRole("heading", { level: 1, name: "Tổng quan nghỉ phép" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Trang chủ" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Nghỉ phép" })).toHaveAttribute("href", "/hr");
   });
 
   it("a user with roles in both applications gets both navigation groups", async () => {
     mockFetch(empty);
     renderAt(<App />, { path: "/", state: sessionState({ it: { ops: REQUESTER_OPS, roles: ["requester"] }, hr: { ops: EMPLOYEE_OPS, roles: ["employee"] } }) });
     const nav = screen.getByRole("navigation", { name: "Điều hướng chính" });
-    expect(within(nav).getByRole("heading", { name: "Hỗ trợ CNTT" })).toBeInTheDocument();
-    expect(within(nav).getByRole("heading", { name: "Nghỉ phép" })).toBeInTheDocument();
+    expect(within(nav).getByRole("heading", { name: "CNTT" })).toBeInTheDocument();
+    expect(within(nav).getByRole("heading", { name: "Nhân sự" })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Yêu cầu của tôi" })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Đơn của tôi" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Xem đơn nghỉ phép của tôi" })).toBeInTheDocument();
   });
 
   it("refuses HR routes the backend does not grant (employee cannot open approvals or audit)", async () => {
@@ -115,6 +116,7 @@ describe("LeaveForm", () => {
     const calls = mockFetch((call) => {
       if (call.method === "POST" && call.url.endsWith("/records")) return [201, leaveRequest({ version: 0 })];
       if (call.method === "POST") return [200, leaveRequest({ state: "PENDING", version: 1 })];
+      if (call.url.endsWith("/workflow")) return [200, { allowedActions: [{ id: "submit" }] }];
       return [200, {}];
     });
     const user = userEvent.setup();
@@ -143,7 +145,7 @@ describe("LeaveForm", () => {
     expect(posts).toBe(1);
     expect(screen.getByLabelText("Số ngày nghỉ")).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Kiểm tra trạng thái" }));
-    expect(await screen.findByText(/đơn chưa được tạo/)).toBeInTheDocument();
+    expect(await screen.findByText(/Không tìm thấy đơn hoặc đơn đang bị ẩn/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Gửi lại với cùng mã yêu cầu" }));
     await waitFor(() => expect(posts).toBe(2));
     const sent = calls.filter((call: Call) => call.method === "POST").map((call) => call.body as { id: string });
@@ -263,20 +265,19 @@ describe("LeaveList", () => {
     expect(screen.queryByText("CCCCCCCC")).not.toBeInTheDocument();
   });
 
-  it("'approvals' lists pending requests only and marks the caller's own", async () => {
+  it("'approvals' lists only pending requests created by someone else", async () => {
     mockFetch(page([mine, theirs, draftOfOther]));
     renderAt(<LeaveList mode="approvals" />, { path: "/hr/approvals", state: employeeManager });
     expect(await screen.findByText("BBBBBBBB")).toBeInTheDocument();
-    expect(screen.getByText("AAAAAAAA")).toBeInTheDocument();
+    expect(screen.queryByText("AAAAAAAA")).not.toBeInTheDocument();
     expect(screen.queryByText("CCCCCCCC")).not.toBeInTheDocument();
-    expect(screen.getByText("Bạn")).toBeInTheDocument();
   });
 
   it("says so when the scan is truncated (no false global statistics)", async () => {
     const many = Array.from({ length: 100 }, (_, i) => leaveRequest({ id: `dddddddd-0000-4000-8000-${String(i).padStart(12, "0")}`, createdBy: "o" }));
     mockFetch(() => [200, { items: many, total: 900, limit: 100, offset: 0 }]);
     renderAt(<LeaveList mode="all" />, { path: "/hr/requests", state: manager });
-    expect(await screen.findByText(/có thể thấp hơn thực tế/)).toBeInTheDocument();
+    expect(await screen.findByText(/trong 500 bản ghi đã kiểm tra/)).toBeInTheDocument();
   });
 
   it("shows the empty state for an employee without requests", async () => {

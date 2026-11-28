@@ -34,11 +34,11 @@ async function open(browser: Browser, role: Role, path: string): Promise<{ page:
 }
 
 const PAGES: { role: Role; path: () => string; name: string }[] = [
-  { role: "requester1", path: () => "/", name: "requester-dashboard" },
+  { role: "requester1", path: () => "/it", name: "requester-dashboard" },
   { role: "requester1", path: () => "/my-requests", name: "requester-my-requests" },
   { role: "requester1", path: () => "/tickets/new", name: "requester-new" },
   { role: "requester1", path: () => `/tickets/${ticketId}`, name: "requester-detail" },
-  { role: "agent", path: () => "/", name: "agent-dashboard" },
+  { role: "agent", path: () => "/it", name: "agent-dashboard" },
   { role: "agent", path: () => "/tickets", name: "agent-queue" },
   { role: "agent", path: () => `/tickets/${ticketId}`, name: "agent-detail" },
   { role: "admin", path: () => "/categories", name: "admin-categories" },
@@ -52,6 +52,7 @@ const PAGES: { role: Role; path: () => string; name: string }[] = [
   { role: "manager", path: () => `/hr/requests/${leaveId}`, name: "hr-manager-detail" },
   { role: "auditor", path: () => "/hr/audit", name: "hr-auditor-audit" },
   { role: "dual", path: () => "/", name: "dual-both-apps" },
+  { role: "dual", path: () => "/requests", name: "portal-requests" },
 ];
 
 for (const entry of PAGES) {
@@ -105,7 +106,7 @@ test("mobile: a user with both applications switches between them from the menu"
   const { page, close } = await open(browser, "dual", "/");
   await page.getByRole("button", { name: "Mở menu" }).click();
   const nav = page.getByRole("navigation", { name: "Điều hướng chính" });
-  await expect(nav.getByRole("heading", { name: "Nghỉ phép" })).toBeVisible();
+  await expect(nav.getByRole("heading", { name: "Nhân sự", exact: true })).toBeVisible();
   await shot(page, "layout-mobile-dual-menu");
   await nav.getByRole("link", { name: "Chờ tôi duyệt" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Chờ tôi duyệt" })).toBeVisible();

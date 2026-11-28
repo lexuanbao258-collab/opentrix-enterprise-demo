@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 OpenTrix ESM contributors
 // SPDX-License-Identifier: Apache-2.0
 import { useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
-import type { PlatformRecord, Ticket } from "../api/types";
+import { accessChanged, accessFailureMessage, canWriteRecord } from "../domain/recordAccess";
+import type { WorkflowInfo, PlatformRecord, Ticket } from "../api/types";
 import { useReady } from "../auth/AuthContext";
 import { Alert, Button, EmptyState, Field, PageHeader, Spinner, focusFirstInvalid } from "../components/ui";
 import { fieldErrors, isUnknownOutcome, messageFor } from "../domain/errors";
@@ -17,6 +18,8 @@ interface Unknown { intent: Intent; kind: "create" | "update"; payload: Ticket; 
 const EMPTY: Partial<Ticket> = { title: "", description: "", categoryCode: "", priority: "NORMAL" };
 
 export function TicketForm({ mode }: { mode: "new" | "edit" }) {
+  const { caps, user } = useReady();
+  const scope = caps.ticket.allowedOperations.update;
   const { id: editId } = useParams();
   const existing = useLoad(
     async () => {
@@ -24,7 +27,7 @@ export function TicketForm({ mode }: { mode: "new" | "edit" }) {
       const [record, workflow] = await Promise.all([api.get<Ticket>("ticket", editId), api.workflow("ticket", editId)]);
       return { record, workflow };
     },
-    [mode, editId],
+    [mode, editId, user.id, scope],
   );
   if (mode === "edit") {
     if (existing.loading && !existing.data) return <Spinner />;
@@ -34,17 +37,23 @@ export function TicketForm({ mode }: { mode: "new" | "edit" }) {
         ? <EmptyState title={vi.ticket.notFoundTitle} hint={vi.ticket.notFoundBody} action={<Link className="btn" to="/">{vi.common.back}</Link>} />
         : <Alert tone="error" actions={<Button onClick={existing.reload}>{vi.common.retry}</Button>}>{messageFor(existing.error)}</Alert>;
     }
-    if (existing.data && !existing.data.workflow.editable) {
+    if (existing.data?.record.id.toLowerCase() !== editId?.toLowerCase()) return <Spinner />;
+    if (!existing.data || !canWriteRecord(scope, user.id, existing.data.record, existing.data.workflow)) {
       return (
-        <Alert tone="warning" title={vi.ticket.locked} actions={<Link className="btn" to={`/tickets/${editId}`}>{vi.common.back}</Link>} />
+        <Alert tone="warning" title={existing.data?.workflow.editable ? vi.errors.forbidden : vi.ticket.locked} actions={<Link className="btn" to={`/tickets/${editId}`}>{vi.common.back}</Link>} />
       );
     }
   }
-  return <FormBody mode={mode} record={existing.data?.record ?? null} />;
+  return <FormBody key={editId ?? "new"} mode={mode} record={existing.data?.record ?? null} workflow={existing.data?.workflow ?? null} />;
 }
 
-function FormBody({ mode, record }: { mode: "new" | "edit"; record: PlatformRecord<Ticket> | null }) {
-  const { categories } = useReady();
+function FormBody({ mode, record, workflow }: { mode: "new" | "edit"; record: PlatformRecord<Ticket> | null; workflow: WorkflowInfo | null }) {
+  const { caps, categories, user, refreshAccess, markUnresolvedWrite } = useReady();
+  const ops = caps.ticket.allowedOperations;
+  const location = useLocation();
+  const personal = location.state?.personal === "/requests" || location.state?.personal === "/my-requests" ? location.state.personal : undefined;
+  const canSave = mode === "new" ? Boolean(ops.create) : canWriteRecord(ops.update, user.id, record, workflow);
+  const canSubmit = mode === "new" || Boolean(workflow?.allowedActions.some(({ id }) => id === "submit"));
   const navigate = useNavigate();
   const [values, setValues] = useState<Partial<Ticket>>(record?.data ?? EMPTY);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -67,9 +76,20 @@ function FormBody({ mode, record }: { mode: "new" | "edit"; record: PlatformReco
     setErrors((previous) => ({ ...previous, [key]: "" }));
   };
 
-  const finish = (id: string, flash: string) => navigate(`/tickets/${id}`, { state: { flash } });
+  const finish = (id: string, flash: string) => navigate(`/tickets/${id}`, { state: { flash, personal: personal ?? (mode === "new" ? "/my-requests" : undefined) } });
+
+  async function submitSaved(id: string, expectedVersion: number) {
+    const current = await api.workflow("ticket", id);
+    if (!current.allowedActions.some((action) => action.id === "submit")) {
+      finish(id, vi.portal.submitUnavailable);
+      return;
+    }
+    await api.transition("ticket", id, "submit", expectedVersion);
+    finish(id, vi.ticket.submitted);
+  }
 
   async function run(intent: Intent, payload: Ticket) {
+    if (!canSave || accessChanged(failure) || (intent === "submit" && !canSubmit)) return;
     setBusy(intent);
     setFailure(null);
     setNotice(null);
@@ -84,13 +104,17 @@ function FormBody({ mode, record }: { mode: "new" | "edit"; record: PlatformReco
       setBusy(null);
       if (isUnknownOutcome(error)) return setUnknown({ intent, kind: mode === "new" ? "create" : "update", payload, retryable: false });
       if (error instanceof ApiError && error.code === "VALIDATION_FAILED") setErrors(fieldErrors(error));
+      if (accessChanged(error)) {
+        if (unknown) markUnresolvedWrite();
+        void refreshAccess("it");
+      }
       return setFailure(error);
     }
     if (intent === "draft") return finish(savedId, mode === "new" ? vi.ticket.created : vi.ticket.updated);
     try {
-      await api.transition("ticket", savedId, "submit", version.current);
-      finish(savedId, vi.ticket.submitted);
-    } catch {
+      await submitSaved(savedId, version.current);
+    } catch (error) {
+      if (accessChanged(error)) void refreshAccess("it");
       // The draft is saved; the detail page shows the real state and offers the submit action.
       finish(savedId, `${vi.ticket.created} ${vi.errors.generic}`);
     }
@@ -109,25 +133,22 @@ function FormBody({ mode, record }: { mode: "new" | "edit"; record: PlatformReco
 
   /** Reconcile an unknown outcome by reading; never by repeating the write. */
   async function check() {
-    if (!unknown) return;
+    if (!unknown || !canSave || accessChanged(failure)) return;
     setBusy(unknown.intent);
     try {
       if (unknown.kind === "create") {
-        try {
-          await api.get<Ticket>("ticket", createId.current);
-          setNotice(vi.errors.unknownResolvedCreated);
-          setUnknown(null);
-          if (unknown.intent === "draft") return finish(createId.current, vi.errors.unknownResolvedCreated);
-          version.current = (await api.get<Ticket>("ticket", createId.current)).version;
-          await api.transition("ticket", createId.current, "submit", version.current);
-          return finish(createId.current, vi.ticket.submitted);
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 404) {
-            setNotice(vi.errors.unknownResolvedMissing);
-            return setUnknown({ ...unknown, retryable: true });
-          }
+        const fresh = await api.get<Ticket>("ticket", createId.current).catch((error) => {
+          if (error instanceof ApiError && error.status === 404) return null;
           throw error;
+        });
+        if (!fresh) {
+          setNotice(vi.errors.unknownResolvedMissing);
+          return setUnknown({ ...unknown, retryable: true });
         }
+        setNotice(vi.errors.unknownResolvedCreated);
+        setUnknown(null);
+        if (unknown.intent === "draft") return finish(createId.current, vi.errors.unknownResolvedCreated);
+        return await submitSaved(createId.current, fresh.version);
       }
       const fresh = await api.get<Ticket>("ticket", (record as PlatformRecord<Ticket>).id);
       if (fresh.version > version.current) {
@@ -138,10 +159,18 @@ function FormBody({ mode, record }: { mode: "new" | "edit"; record: PlatformReco
       setNotice(vi.errors.unknownResolvedPending);
       setUnknown({ ...unknown, retryable: true });
     } catch (error) {
+      if (accessChanged(error)) {
+        markUnresolvedWrite();
+        void refreshAccess("it");
+      }
       setFailure(error);
     } finally {
       setBusy(null);
     }
+  }
+
+  if (!canSave || accessChanged(failure)) {
+    return <Alert tone="warning" actions={<Link className="btn" to={personal ?? "/it"}>{vi.common.back}</Link>}>{accessFailureMessage(failure)}</Alert>;
   }
 
   const locked = unknown !== null;
@@ -209,11 +238,11 @@ function FormBody({ mode, record }: { mode: "new" | "edit"; record: PlatformReco
           </div>
         </fieldset>
         <div className="form-actions">
-          <Link className="btn" to={mode === "edit" && record ? `/tickets/${record.id}` : "/my-requests"}>{vi.common.cancel}</Link>
+          <Link className="btn" to={mode === "edit" && record ? `/tickets/${record.id}` : "/my-requests"} state={{ personal }}>{vi.common.cancel}</Link>
           <Button type="submit" busy={busy === "draft"} disabled={locked || busy !== null}>{vi.ticket.saveDraft}</Button>
-          <Button variant="primary" busy={busy === "submit"} disabled={locked || busy !== null} onClick={(event) => onSubmit(event, "submit")}>
+          {canSubmit && <Button variant="primary" busy={busy === "submit"} disabled={locked || busy !== null} onClick={(event) => onSubmit(event, "submit")}>
             {vi.ticket.submitNow}
-          </Button>
+          </Button>}
         </div>
       </form>
     </>

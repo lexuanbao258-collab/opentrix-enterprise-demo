@@ -103,4 +103,27 @@ make_user esm-manager "Bùi" "Văn Hùng" "$ESM_PASSWORD_MANAGER" hr-leave:manag
 make_user esm-auditor "Hoàng" "Kim Oanh" "$ESM_PASSWORD_AUDITOR" hr-leave:auditor
 # Holds roles in BOTH applications, and is employee AND manager in HR Leave (cannot approve their own requests)
 make_user esm-dual "Ngô" "Thanh Sơn" "$ESM_PASSWORD_DUAL" it-helpdesk:requester hr-leave:employee hr-leave:manager
+
+if [[ "${ESM_STACK_PROJECT:-}" == opentrix-esm-rc2 ]]; then
+  verify_roles() {
+    local username="$1" uid actual expected
+    shift
+    uid=$($KC get users -r "$REALM" --config "$CFG" -q "username=$username" -q exact=true --fields id --format csv --noquotes)
+    actual=$($KC get "users/$uid/role-mappings/clients/$API_ID/composite" -r "$REALM" --config "$CFG" --fields name --format csv --noquotes | LC_ALL=C sort)
+    expected=$(printf '%s\n' "$@" | LC_ALL=C sort)
+    if [[ "$actual" != "$expected" ]]; then
+      echo "Unexpected resource client roles for $username" >&2
+      return 1
+    fi
+    echo "$username: resource client roles verified"
+  }
+
+  make_user esm-portal-employee "Nguyễn" "Minh Anh" "$ESM_PASSWORD_PORTAL_EMPLOYEE" it-helpdesk:requester hr-leave:employee
+  make_user esm-rc2-agent-requester "Lê" "Hoàng Quân" "$ESM_PASSWORD_RC2_AGENT_REQUESTER" it-helpdesk:requester it-helpdesk:agent hr-leave:employee
+  make_user esm-rc2-no-access "Trần" "Khánh Linh" "$ESM_PASSWORD_RC2_NO_ACCESS"
+
+  verify_roles esm-portal-employee it-helpdesk:requester hr-leave:employee
+  verify_roles esm-rc2-agent-requester it-helpdesk:requester it-helpdesk:agent hr-leave:employee
+  verify_roles esm-rc2-no-access
+fi
 echo "provision-esm OK"

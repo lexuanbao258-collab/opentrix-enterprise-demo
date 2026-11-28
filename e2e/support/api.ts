@@ -10,7 +10,7 @@ export const IT = "it-helpdesk";
 export const HR = "hr-leave";
 
 /** IT Helpdesk roles (M3) and HR Leave roles (M4). `dual` holds it-helpdesk:requester + hr-leave:employee + hr-leave:manager. */
-export type Role = "requester1" | "requester2" | "agent" | "admin" | "employee1" | "employee2" | "manager" | "auditor" | "dual";
+export type Role = "requester1" | "requester2" | "agent" | "admin" | "employee1" | "employee2" | "manager" | "auditor" | "dual" | "portalEmployee" | "agentRequester" | "noAccess";
 const USERS: Record<Role, { username: string; env: string }> = {
   requester1: { username: "esm-requester1", env: "ESM_PASSWORD_REQUESTER1" },
   requester2: { username: "esm-requester2", env: "ESM_PASSWORD_REQUESTER2" },
@@ -21,6 +21,9 @@ const USERS: Record<Role, { username: string; env: string }> = {
   manager: { username: "esm-manager", env: "ESM_PASSWORD_MANAGER" },
   auditor: { username: "esm-auditor", env: "ESM_PASSWORD_AUDITOR" },
   dual: { username: "esm-dual", env: "ESM_PASSWORD_DUAL" },
+  portalEmployee: { username: "esm-portal-employee", env: "ESM_PASSWORD_PORTAL_EMPLOYEE" },
+  agentRequester: { username: "esm-rc2-agent-requester", env: "ESM_PASSWORD_RC2_AGENT_REQUESTER" },
+  noAccess: { username: "esm-rc2-no-access", env: "ESM_PASSWORD_RC2_NO_ACCESS" },
 };
 
 /** Passwords come from the environment or the git-ignored .local/esm.env. Never hardcoded. */

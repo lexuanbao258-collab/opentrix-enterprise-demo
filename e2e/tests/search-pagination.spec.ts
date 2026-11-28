@@ -71,7 +71,7 @@ test("dashboard counts equal what the API authorizes, and the scope is stated", 
   }
   const drafts = all.filter((item) => item.state === "DRAFT").length;
   const sent = all.filter((item) => ["SUBMITTED", "IN_PROGRESS"].includes(item.state)).length;
-  await page.goto("/");
+  await page.goto("/it");
   await expect(page.getByTestId("tile-DRAFT")).toContainText(String(drafts));
   await expect(page.getByTestId("tile-SUBMITTED")).toContainText(String(sent));
   await expect(page.getByTestId("scope-note")).toContainText(String(all.length));

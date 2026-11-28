@@ -306,11 +306,14 @@ test.describe("sensitive HR data does not leak", () => {
 
   test("the reason appears in no BFF log and no Platform/ingress container log", async () => {
     const logs: string[] = [];
-    const bff = localFile("bff.log");
-    if (existsSync(bff)) logs.push(readFileSync(bff, "utf8"));
+    for (const name of ["bff.log", "bff.stdout.log", "bff.stderr.log"]) {
+      const file = localFile(name);
+      if (existsSync(file)) logs.push(readFileSync(file, "utf8"));
+    }
+    const project = process.env.ESM_STACK_PROJECT ?? "opentrix-esm";
     for (const service of ["backend", "ingress", "postgres"]) {
       try {
-        logs.push(execFileSync("docker", ["logs", `opentrix-esm-${service}-1`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 }));
+        logs.push(execFileSync("docker", ["logs", `${project}-${service}-1`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 }));
       } catch {
         test.info().annotations.push({ type: "skip-part", description: `docker logs for ${service} unavailable` });
       }
@@ -320,7 +323,7 @@ test.describe("sensitive HR data does not leak", () => {
     expect(logs.join("\n")).not.toContain("SEC-HR-");
   });
 
-  test("the Platform stores the reason only as record data (sensitive) and the session JSON carries no HR data", async () => {
+  test("the session JSON carries neither HR data nor tokens", async () => {
     const session = await (await base.employee1.context.get("/bff/session")).text();
     expect(session).not.toContain(SECRET);
     expect(session).not.toMatch(/eyJ[\w-]+\.[\w-]+\.[\w-]+/);

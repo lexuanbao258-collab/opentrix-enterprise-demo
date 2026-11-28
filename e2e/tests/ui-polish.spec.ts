@@ -20,7 +20,7 @@ const RUN = Date.now().toString(36);
 
 test("a user with both applications switches module from the header and the current module is marked", async ({ browser }) => {
   await as(browser, "dual", async (page) => {
-    await page.goto("/");
+    await page.goto("/it");
     const switcher = page.getByRole("navigation", { name: "Chuyển ứng dụng" });
     await expect(switcher.getByRole("link", { name: "Hỗ trợ CNTT" })).toHaveAttribute("aria-current", "true");
     await expect(switcher.getByRole("link", { name: "Nghỉ phép" })).not.toHaveAttribute("aria-current", "true");
@@ -65,7 +65,7 @@ test("dashboard: the attention list and the state tiles are real links into the 
   expect(created.status).toBe(201);
   await requester.dispose();
   await as(browser, "requester1", async (page) => {
-    await page.goto("/");
+    await page.goto("/it");
     // a draft belongs in the "needs you" list of its owner
     await expect(page.getByRole("region", { name: /Cần bạn thao tác/ }).getByRole("link", { name: title })).toBeVisible();
     await page.getByTestId("tile-DRAFT").click();

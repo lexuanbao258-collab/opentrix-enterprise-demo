@@ -49,7 +49,7 @@ describe("TicketForm", () => {
     expect(screen.getByLabelText("Tiêu đề")).toBeDisabled(); // payload cannot drift between attempts
 
     await user.click(screen.getByRole("button", { name: "Kiểm tra trạng thái" }));
-    expect(await screen.findByText(/phiếu chưa được tạo/)).toBeInTheDocument();
+    expect(await screen.findByText(/Không tìm thấy phiếu hoặc phiếu đang bị ẩn/)).toBeInTheDocument();
     expect(posts).toBe(1);
     await user.click(screen.getByRole("button", { name: "Gửi lại với cùng mã yêu cầu" }));
     await waitFor(() => expect(posts).toBe(2));
@@ -154,12 +154,12 @@ describe("TicketDetail", () => {
 });
 
 describe("App shell", () => {
-  it("keeps the page mounted and shows the sign-in dialog when the session ended (regression)", () => {
+  it("removes portal data and shows the sign-in dialog when the session ended", () => {
     mockFetch(() => [200, { items: [], total: 0, limit: 100, offset: 0 }]);
     renderAt(<App />, { path: "/", state: readyState(REQUESTER_OPS, ["requester"], true) });
     const dialog = screen.getByRole("alertdialog", { name: "Phiên đăng nhập đã hết hạn" });
     expect(within(dialog).getByRole("button", { name: "Đăng nhập" })).toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "Điều hướng chính" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Điều hướng chính" })).not.toBeInTheDocument();
   });
 
   it("refuses routes the backend does not grant (agent cannot open the create form)", async () => {
